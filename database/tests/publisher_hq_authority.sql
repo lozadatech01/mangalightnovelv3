@@ -1,0 +1,38 @@
+begin;
+do $test$
+declare ad uuid;au uuid;pu uuid;pa uuid;sa uuid:=gen_random_uuid();sp uuid:=gen_random_uuid();inq uuid:=gen_random_uuid();op uuid:=gen_random_uuid();op2 uuid:=gen_random_uuid();intent uuid;prepared jsonb;quote jsonb;grant_packet jsonb;commitment uuid;replay uuid;denied boolean:=false;state_value text;inq2 uuid:=gen_random_uuid();op3 uuid:=gen_random_uuid();op4 uuid:=gen_random_uuid();intent2 uuid;prepared2 jsonb;no_grant jsonb;
+begin
+ select id,auth_id into strict ad,au from loxada_manga.account where role='administrator' and active limit 1;
+ select id,auth_id into strict pu,pa from loxada_manga.account where role='publisher' and active limit 1;
+ insert into auth.sessions(id,user_id,created_at) values(sa,au,clock_timestamp()),(sp,pa,clock_timestamp());
+ quote:=jsonb_build_object('currency','PHP','valid_until',to_char((clock_timestamp()+interval '2 days') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z','terms','Rollback-only Publisher acquisition test','lines',jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'title','Rollback QA title','format','manga','edition','Digital edition','language','English','scope','Chapters 1–3','quantity',1,'method','fixed','amount_minor',120000,'advance_minor',0,'holder','QA Publisher rights holder','evidence','QA evidence reference','rights_start',(clock_timestamp() at time zone 'UTC')::date::text,'rights_end',((clock_timestamp() at time zone 'UTC')::date+365)::text,'promotion',false,'restrictions','Philippines territory only','delivery','Supply accepted digital chapter assets','due_trigger','Upon accepted delivery')));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
+ inq:=public.ml_inquiry_open(inq,pu,'digital','Rollback QA publisher acquisition','Exact QA scope');
+ execute 'reset role';perform set_config('request.jwt.claims',jsonb_build_object('sub',pa,'session_id',sp,'role','authenticated')::text,true);execute 'set local role authenticated';
+ perform public.ml_inquiry_command(inq,0,gen_random_uuid(),'offer',quote,'');
+ execute 'reset role';perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
+ perform public.ml_inquiry_command(inq,1,gen_random_uuid(),'agree',null,'');
+ prepared:=public.ml_acquisition_prepare(inq,op);intent:=(prepared->>'intent_id')::uuid;
+ if prepared->>'state'<>'prepared' or prepared->>'amount_minor'<>'120000' then raise exception 'Prepare result mismatch %',prepared;end if;
+ if not exists(select 1 from loxada_link.job where peer='hq-v3-classroom' and operation='manga.authority.intent' and effect_key=intent::text and payload->>'evidence_hash'=prepared->>'evidence_hash') then raise exception 'No exact HQ intent job';end if;
+ execute 'reset role';
+ grant_packet:=jsonb_build_object('hold_id',gen_random_uuid(),'intent_id',intent,'version',1,'amount_minor','120000','currency','PHP','evidence_hash',prepared->>'evidence_hash','expires_at',to_char((clock_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z');
+ perform loxada_acquisition.receive_grant(grant_packet);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
+ commitment:=public.ml_acquisition_bind(intent,op2);replay:=public.ml_acquisition_bind(intent,op2);
+ if commitment<>replay or (select state from loxada_acquisition.authority_intent where source_intent=intent)<>'bound' or not exists(select 1 from loxada_acquisition.commitment where id=commitment and state='active') then raise exception 'Binding/replay mismatch';end if;
+ if not exists(select 1 from loxada_link.job where peer='hq-v3-classroom' and operation='manga.authority.terminal' and effect_key=intent::text and payload->>'disposition'='bound') then raise exception 'No terminal outcome job';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',pa,'session_id',sp,'role','authenticated')::text,true);execute 'set local role authenticated';
+ denied:=false;begin perform public.ml_acquisition_bind(intent,gen_random_uuid());exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'Publisher bound commitment';end if;
+ execute 'reset role';perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
+ inq2:=public.ml_inquiry_open(inq2,pu,'digital','Rollback QA declined acquisition','Exact QA scope');
+ execute 'reset role';perform set_config('request.jwt.claims',jsonb_build_object('sub',pa,'session_id',sp,'role','authenticated')::text,true);execute 'set local role authenticated';perform public.ml_inquiry_command(inq2,0,gen_random_uuid(),'offer',quote,'');
+ execute 'reset role';perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';perform public.ml_inquiry_command(inq2,1,gen_random_uuid(),'agree',null,'');
+ prepared2:=public.ml_acquisition_prepare(inq2,op3);intent2:=(prepared2->>'intent_id')::uuid;
+ execute 'reset role';no_grant:=jsonb_build_object('intent_id',intent2,'version',1,'evidence_hash',prepared2->>'evidence_hash','decision','declined','reason','Rollback-only test: no approved HQ budget','decided_at',clock_timestamp());
+ perform loxada_acquisition.receive_no_grant(no_grant);
+ if (select state from loxada_acquisition.authority_intent where source_intent=intent2)<>'declined' then raise exception 'No-grant not recorded';end if;
+ if public.ml_acquisition_workspace(inq)->>'state'<>'bound' then raise exception 'Workspace projection mismatch';end if;
+end $test$;
+select 'passed: mutually agreed quote -> exact HQ intent -> grant -> binding -> terminal; replay safe; Publisher cannot bind; no-grant recorded' result;
+rollback;
