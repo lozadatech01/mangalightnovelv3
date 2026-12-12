@@ -1,4 +1,4 @@
-create function loxada_acquisition.prepare(p_inquiry uuid,p_operation uuid) returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+create or replace function loxada_acquisition.prepare(p_inquiry uuid,p_operation uuid) returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 declare a loxada_manga.account;x loxada_acquisition.inquiry%rowtype;e loxada_acquisition.event%rowtype;q loxada_acquisition.event%rowtype;old loxada_acquisition.authority_intent%rowtype;source uuid;total bigint;lines jsonb;advances jsonb;payload jsonb;hash_value text;intent_id uuid;
 begin
  a:=loxada_submission.actor();if a.id is null or a.role<>'administrator' or p_operation is null then raise exception 'Not authorized' using errcode='42501';end if;
