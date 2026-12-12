@@ -1,0 +1,7 @@
+"use client";
+import {useActionState} from "react";
+import {openRequest} from "@/app/actions/requests";
+export function NewRequest({id,admin,publishers}:{id:string;admin:boolean;publishers:{id:string;display_name:string}[]}){
+ const [state,action,pending]=useActionState(openRequest,{});
+ return <details className="management-card"><summary className="cursor-pointer font-semibold">New inquiry</summary><form action={action} className="space-y-3 mt-4"><input type="hidden" name="id" value={id}/>{admin&&<label className="block text-sm font-medium">Publisher<select required name="publisher" className="field"><option value="">Select publisher</option>{publishers.map(p=><option key={p.id} value={p.id}>{p.display_name}</option>)}</select></label>}<label className="block text-sm font-medium">Supply type<select name="medium" className="field"><option value="digital">Digital licensing</option><option value="physical">Finished physical books</option></select></label><label className="block text-sm font-medium">Subject<input name="subject" required maxLength={200} className="field"/></label><label className="block text-sm font-medium">Requested scope<textarea name="scope" required maxLength={4000} className="field" rows={3}/></label><button className="primary-button" disabled={pending||(admin&&!publishers.length)}>{pending?"Opening…":"Open inquiry"}</button>{state.error&&<p role="alert" className="text-sm text-red-700">{state.error}</p>}</form></details>;
+}
