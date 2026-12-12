@@ -1,6 +1,6 @@
 begin;
 do $test$
-declare ad uuid;au uuid;pu uuid;pa uuid;sa uuid:=gen_random_uuid();sp uuid:=gen_random_uuid();inq uuid:=gen_random_uuid();op uuid:=gen_random_uuid();op2 uuid:=gen_random_uuid();intent uuid;prepared jsonb;quote jsonb;grant_packet jsonb;commitment uuid;replay uuid;denied boolean:=false;state_value text;inq2 uuid:=gen_random_uuid();op3 uuid:=gen_random_uuid();op4 uuid:=gen_random_uuid();intent2 uuid;prepared2 jsonb;no_grant jsonb;
+declare ad uuid;au uuid;pu uuid;pa uuid;sa uuid:=gen_random_uuid();sp uuid:=gen_random_uuid();inq uuid:=gen_random_uuid();op uuid:=gen_random_uuid();op2 uuid:=gen_random_uuid();intent uuid;prepared jsonb;quote jsonb;grant_packet jsonb;commitment_id uuid;replay uuid;denied boolean:=false;state_value text;inq2 uuid:=gen_random_uuid();op3 uuid:=gen_random_uuid();op4 uuid:=gen_random_uuid();intent2 uuid;prepared2 jsonb;no_grant jsonb;
 begin
  select id,auth_id into strict ad,au from loxada_manga.account where role='administrator' and active limit 1;
  select id,auth_id into strict pu,pa from loxada_manga.account where role='publisher' and active limit 1;
@@ -20,9 +20,9 @@ begin
  grant_packet:=jsonb_build_object('hold_id',gen_random_uuid(),'intent_id',intent,'version',1,'amount_minor','120000','currency','PHP','evidence_hash',prepared->>'evidence_hash','expires_at',to_char((clock_timestamp()+interval '1 day') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS')||'Z');
  perform loxada_acquisition.receive_grant(grant_packet);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
- commitment:=public.ml_acquisition_bind(intent,op2);replay:=public.ml_acquisition_bind(intent,op2);
+ commitment_id:=public.ml_acquisition_bind(intent,op2);replay:=public.ml_acquisition_bind(intent,op2);
  execute 'reset role';
- if commitment<>replay or (select state from loxada_acquisition.authority_intent where source_intent=intent)<>'bound' or not exists(select 1 from loxada_acquisition.commitment where id=commitment and state='active') then raise exception 'Binding/replay mismatch';end if;
+ if commitment_id<>replay or (select state from loxada_acquisition.authority_intent where source_intent=intent)<>'bound' or not exists(select 1 from loxada_acquisition.commitment where id=commitment_id and state='active') then raise exception 'Binding/replay mismatch';end if;
  if not exists(select 1 from loxada_link.job where peer='hq-v3-classroom' and operation='manga.authority.terminal' and effect_key=intent::text and payload->>'disposition'='bound') then raise exception 'No terminal outcome job';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',pa,'session_id',sp,'role','authenticated')::text,true);execute 'set local role authenticated';
  denied:=false;begin perform public.ml_acquisition_bind(intent,gen_random_uuid());exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'Publisher bound commitment';end if;
