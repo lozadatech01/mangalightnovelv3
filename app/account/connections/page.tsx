@@ -6,7 +6,7 @@ import {canOperateIntegration,peerNames} from "@/lib/integration/scope";
 import ConnectionForm from "./connection-form";
 export const dynamic="force-dynamic";
 type Job={id:string;peer:string;operation:string;state:string;attempts:number;last_status:string|null;created_at:string;next_at:string};
-const names:Record<string,string>={"ping":"Connection check","warehouse.event":"Warehouse transfer","authority.intent":"Authorization request","authority.grant":"Authorization delivery","authority.terminal":"Authorization outcome"};
+const names:Record<string,string>={"ping":"Connection check","manga.authority.intent":"Manga acquisition request","manga.authority.grant":"HQ authorization grant","manga.authority.no_grant":"HQ no-grant decision","manga.authority.terminal":"Manga commitment outcome"};
 const statuses:Record<string,string>={pending:"Waiting",inflight:"Awaiting response",done:"Completed",review:"Needs review"};
 export default async function Connections(){
  const a=await getCurrentAccount();if(!a||!canOperateIntegration(a.role))redirect("/account");
