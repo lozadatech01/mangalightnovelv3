@@ -13,6 +13,7 @@ begin
  execute 'reset role';perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
  perform public.ml_inquiry_command(inq,1,gen_random_uuid(),'agree',null,'');
  prepared:=public.ml_acquisition_prepare(inq,op);intent:=(prepared->>'intent_id')::uuid;
+ execute 'reset role';
  if prepared->>'state'<>'prepared' or prepared->>'amount_minor'<>'120000' then raise exception 'Prepare result mismatch %',prepared;end if;
  if not exists(select 1 from loxada_link.job where peer='hq-v3-classroom' and operation='manga.authority.intent' and effect_key=intent::text and payload->>'evidence_hash'=prepared->>'evidence_hash') then raise exception 'No exact HQ intent job';end if;
  execute 'reset role';
@@ -20,6 +21,7 @@ begin
  perform loxada_acquisition.receive_grant(grant_packet);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',au,'session_id',sa,'role','authenticated')::text,true);execute 'set local role authenticated';
  commitment:=public.ml_acquisition_bind(intent,op2);replay:=public.ml_acquisition_bind(intent,op2);
+ execute 'reset role';
  if commitment<>replay or (select state from loxada_acquisition.authority_intent where source_intent=intent)<>'bound' or not exists(select 1 from loxada_acquisition.commitment where id=commitment and state='active') then raise exception 'Binding/replay mismatch';end if;
  if not exists(select 1 from loxada_link.job where peer='hq-v3-classroom' and operation='manga.authority.terminal' and effect_key=intent::text and payload->>'disposition'='bound') then raise exception 'No terminal outcome job';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',pa,'session_id',sp,'role','authenticated')::text,true);execute 'set local role authenticated';
